@@ -1,0 +1,112 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05060b"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E🎧%3C/text%3E%3C/svg%3E">
+<title>AI DJ STUDIO</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+<style>
+:root{--bg:#05060b;--card:#0e1020;--blue:#2d7bff;--violet:#7c4dff;--tx:#e8ecff;--mut:#8a90b4}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 400px at 15% -5%,#16206b55,transparent),var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:24px;max-width:1000px;margin:auto}
+h1{letter-spacing:.2em;font-weight:800;background:linear-gradient(90deg,var(--blue),var(--violet));-webkit-background-clip:text;color:transparent}
+.card{background:var(--card);border:1px solid #232850;border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 0 24px #2d7bff14}
+button,select,input{background:#141838;color:var(--tx);border:1px solid #2d3470;border-radius:8px;padding:10px 14px;font:inherit}
+button{cursor:pointer}button.go{background:linear-gradient(90deg,var(--blue),var(--violet));border:0;font-weight:700;letter-spacing:.08em;box-shadow:0 0 18px #2d7bff66}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #1b2045;text-align:left}th{color:var(--mut);font-weight:500}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.m{color:var(--mut)}audio{width:100%;margin:10px 0}
+.card{overflow-x:auto}@media(max-width:640px){body{padding:12px}.card{padding:12px}table{font-size:13px}button,select,input{padding:9px 11px}h1{font-size:22px}}
+</style></head><body><h1>AI DJ STUDIO</h1>
+
+<div class="card"><div class="row"><b>Spotify</b><button class="go" id="cb" onclick="spLogin()">CONNECTER SPOTIFY</button><span id="sp" class="m"></span></div>
+<div id="pls" class="row" style="margin-top:10px"></div><table><tbody id="sts"></tbody></table></div>
+
+<div class="card"><div class="row"><input type="file" id="f" multiple accept=".mp3,.wav,.flac,.aac,.m4a,audio/*"><button onclick="imp()">Importer et analyser</button></div>
+<p class="m" style="margin:8px 0 0">Utilise uniquement des morceaux dont tu as les droits. Tout reste dans ton navigateur.</p></div>
+
+<div class="card"><table><thead><tr><th></th><th>Titre</th><th>BPM</th><th>Tonalité</th><th>Camelot</th><th>Durée</th></tr></thead><tbody id="t"></tbody></table></div>
+
+<div class="card"><div class="row"><input id="n" value="Mon mix"><select id="s">
+<option value="auto">Mix automatique</option><option value="festival">DJ Festival</option><option value="edm">Electro / EDM</option><option value="techno">Techno</option><option value="hard_techno">Hard Techno</option><option value="house">House</option><option value="commercial">Commercial</option><option value="rap">Rap</option><option value="soiree">Soirée généraliste</option></select>
+<input id="d" type="number" min="1" placeholder="Durée (min)" style="width:130px"><button class="go" onclick="mix()">GÉNÉRER MON MIX</button></div>
+<p id="st" class="m"></p><audio id="a" controls hidden></audio><div class="row" id="dl" hidden><button onclick="dl('mp3')">Télécharger MP3 320 kbps</button><button onclick="dl('wav')">Télécharger WAV</button></div></div>
+
+<script>
+const $=i=>document.getElementById(i),st=m=>$('st').textContent=m,SR=44100;
+const STY={festival:[32],edm:[32],techno:[32,125,140],hard_techno:[16,145,175],house:[32,118,130],commercial:[16],rap:[8,70,105],soiree:[16],auto:[16]};
+let T=[],ac=new (window.AudioContext||webkitAudioContext)(),mixBuf=null;
+
+/* ---------- Analyse ---------- */
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+ for(let l=2;l<=n;l<<=1){const a=-2*Math.PI/l;for(let i=0;i<n;i+=l)for(let k=0;k<l/2;k++){const c=Math.cos(a*k),s=Math.sin(a*k),x=i+k,y=x+l/2,tr=re[y]*c-im[y]*s,ti=re[y]*s+im[y]*c;re[y]=re[x]-tr;im[y]=im[x]-ti;re[x]+=tr;im[x]+=ti}}}
+function mono(b){const a=b.getChannelData(0),c=b.numberOfChannels>1?b.getChannelData(1):a,o=new Float32Array(a.length);for(let i=0;i<a.length;i++)o[i]=(a[i]+c[i])/2;return o}
+function bpmOf(x,sr){const hop=Math.round(sr/172),fps=sr/hop,mid=Math.floor(x.length/2),L=Math.min(x.length,sr*90),s=Math.max(0,mid-L/2|0);
+ const n=Math.floor(L/hop),env=new Float32Array(n);for(let i=0;i<n;i++){let e=0;for(let j=0;j<hop;j++){const v=x[s+i*hop+j];e+=v*v}env[i]=Math.sqrt(e/hop)}
+ const on=new Float32Array(n);for(let i=1;i<n;i++)on[i]=Math.max(0,env[i]-env[i-1]);
+ const lo=Math.floor(fps*60/180),hi=Math.ceil(fps*60/70),sc=[];let best=lo;
+ for(let l=lo-1;l<=hi+1;l++){let v=0;for(let i=0;i+l<n;i++)v+=on[i]*on[i+l];sc[l]=v;if(l>=lo&&l<=hi&&v>sc[best])best=l}
+ let l=best;const a=sc[l-1],b=sc[l],c=sc[l+1],d=a-2*b+c;if(d)l+=0.5*(a-c)/d;
+ let bpm=60*fps/l;while(bpm<80)bpm*=2;while(bpm>170)bpm/=2;return Math.round(bpm*10)/10}
+const MAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],MIN=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+const NN=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"],CM=[8,3,10,5,12,7,2,9,4,11,6,1],Cm=[5,12,7,2,9,4,11,6,1,8,3,10];
+function keyOf(x,sr){const N=8192,half=sr/2/2,ds=new Float32Array(x.length>>1);for(let i=0;i<ds.length;i++)ds[i]=(x[2*i]+x[2*i+1])/2;const fs=sr/2,ch=new Float64Array(12),F=24;
+ for(let f=0;f<F;f++){const s=Math.floor((ds.length-N)*(f+0.5)/F);if(s<0)break;const re=new Float64Array(N),im=new Float64Array(N);
+  for(let i=0;i<N;i++)re[i]=ds[s+i]*(0.5-0.5*Math.cos(2*Math.PI*i/(N-1)));fft(re,im);
+  for(let k=1;k<N/2;k++){const fr=k*fs/N;if(fr<80||fr>2000)continue;const pc=((Math.round(69+12*Math.log2(fr/440))%12)+12)%12;ch[pc]+=Math.hypot(re[k],im[k])}}
+ let best=[-2,0,0];for(let i=0;i<12;i++)for(const [p,m] of [[MAJ,0],[MIN,1]]){const r=p.map((_,j)=>p[(j-i+12)%12]);const c=corr(ch,r);if(c>best[0])best=[c,i,m]}
+ const [,k,m]=best;return{key:NN[k]+(m?" min":" maj"),camelot:(m?Cm[k]:CM[k])+(m?"A":"B")}}
+function corr(a,b){const n=a.length,ma=a.reduce((s,v)=>s+v,0)/n,mb=b.reduce((s,v)=>s+v,0)/n;let ab=0,aa=0,bb=0;for(let i=0;i<n;i++){const x=a[i]-ma,y=b[i]-mb;ab+=x*y;aa+=x*x;bb+=y*y}return ab/Math.sqrt(aa*bb||1)}
+function edges(x,sr){const w=Math.floor(sr/2),n=Math.floor(x.length/w),r=[];for(let i=0;i<n;i++){let e=0;for(let j=0;j<w;j+=8)e+=x[i*w+j]**2;r.push(e)}
+ const srt=r.filter(v=>v>0).sort((a,b)=>a-b),th=0.25*(srt[srt.length>>1]||0),idx=r.map((v,i)=>v>th?i:-1).filter(i=>i>=0);return[idx.length?idx[0]/2:0,idx.length?(idx[idx.length-1]+1)/2:x.length/sr]}
+
+async function imp(){const fs=[...$('f').files];for(const f of fs){st(`Analyse de ${f.name}…`);await new Promise(r=>setTimeout(r,30));
+ try{const buf=await ac.decodeAudioData(await f.arrayBuffer()),x=mono(buf),sr=buf.sampleRate,k=keyOf(x,sr),[ie,os]=edges(x,sr);
+  T.push({id:T.length,name:f.name,buf,bpm:bpmOf(x,sr),...k,dur:buf.duration,ie,os,use:true})}catch(e){st(`Impossible de lire ${f.name} : ${e.message}`);return}}
+ $('t').innerHTML=T.map(t=>`<tr><td><input type=checkbox ${t.use?'checked':''} onchange="T[${t.id}].use=this.checked"></td><td>${t.name}</td><td>${t.bpm}</td><td>${t.key}</td><td>${t.camelot}</td><td>${Math.round(t.dur)}s</td></tr>`).join('');st('Analyse terminée.')}
+
+/* ---------- Ordre + mix ---------- */
+const cd=(a,b)=>{const x=parseInt(a),y=parseInt(b),d=Math.min((x-y+12)%12,(y-x+12)%12);return d+(a.slice(-1)==b.slice(-1)?0:1)};
+function order(ts,style){const r=STY[style].slice(1);let pool=ts.filter(t=>!r.length||(t.bpm>=r[0]-15&&t.bpm<=r[1]+15));if(!pool.length)pool=[...ts];
+ pool.sort((a,b)=>a.bpm-b.bpm);const seq=[pool.shift()];while(pool.length){const l=seq[seq.length-1];pool.sort((a,b)=>(cd(l.camelot,a.camelot)*3+Math.abs(a.bpm-l.bpm)/4)-(cd(l.camelot,b.camelot)*3+Math.abs(b.bpm-l.bpm)/4));seq.push(pool.shift())}return seq}
+const fold=(b,t)=>{while(b>t*1.4)b/=2;while(b<t/1.4)b*=2;return b};
+async function mix(){const ts=T.filter(t=>t.use);if(ts.length<2){st('Importe et coche au moins 2 morceaux.');return}
+ const style=$('s').value,seq=order(ts,style),med=[...seq].map(t=>t.bpm).sort((a,b)=>a-b)[seq.length>>1],fade=STY[style][0]*60/med,cap=(parseFloat($('d').value)||0)*60,plan=[];let end=0;
+ for(const t of seq){let rate=med/fold(t.bpm,med);if(Math.abs(rate-1)>0.08)rate=1;let len=Math.max(Math.min(t.os+4,t.dur)/rate,fade*2+1),start=plan.length?end-fade:0,last=false;
+  if(cap&&start>=cap-fade)break;if(cap&&start+len>=cap){len=Math.max(cap-start,fade+1);last=true}plan.push({t,rate,start,len,last});end=start+len;if(last)break}
+ st('Rendu du mix en cours (peut prendre un moment)…');await new Promise(r=>setTimeout(r,30));
+ const oc=new OfflineAudioContext(2,Math.ceil(end*SR),SR),cv=(a,b)=>{const c=new Float32Array(256);for(let i=0;i<256;i++)c[i]=Math.cos(i/255*Math.PI/2);return b?c.reverse():c};
+ plan.forEach((p,i)=>{const s=oc.createBufferSource(),g=oc.createGain();s.buffer=p.t.buf;s.playbackRate.value=p.rate;s.connect(g).connect(oc.destination);
+  if(i>0){g.gain.setValueAtTime(0,0);g.gain.setValueCurveAtTime(cv(0,true),p.start,fade)}
+  const of=(i==plan.length-1)?Math.min(4,p.len/2):fade;g.gain.setValueCurveAtTime(cv(0,false),p.start+p.len-of,of);s.start(p.start,0,p.len*p.rate)});
+ mixBuf=await oc.startRendering();let pk=0;for(let c=0;c<2;c++){const d=mixBuf.getChannelData(c);for(let i=0;i<d.length;i+=16)pk=Math.max(pk,Math.abs(d[i]))}
+ if(pk>1)for(let c=0;c<2;c++){const d=mixBuf.getChannelData(c);for(let i=0;i<d.length;i++)d[i]/=pk}
+ $('a').src=URL.createObjectURL(wav(mixBuf));$('a').hidden=false;$('dl').hidden=false;st(`Mix prêt : ${(mixBuf.duration/60).toFixed(1)} min, ${plan.length} morceaux.`)}
+
+/* ---------- Export ---------- */
+function i16(f){const o=new Int16Array(f.length);for(let i=0;i<f.length;i++)o[i]=Math.max(-1,Math.min(1,f[i]))*32767;return o}
+function wav(b){const l=b.getChannelData(0),r=b.getChannelData(1),n=l.length,v=new DataView(new ArrayBuffer(44+n*4)),w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+n*4,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,SR,true);v.setUint32(28,SR*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*4,true);
+ const a=i16(l),c=i16(r);for(let i=0;i<n;i++){v.setInt16(44+i*4,a[i],true);v.setInt16(46+i*4,c[i],true)}return new Blob([v],{type:'audio/wav'})}
+function mp3(b){const e=new lamejs.Mp3Encoder(2,SR,320),l=i16(b.getChannelData(0)),r=i16(b.getChannelData(1)),out=[];
+ for(let i=0;i<l.length;i+=1152){const x=e.encodeBuffer(l.subarray(i,i+1152),r.subarray(i,i+1152));if(x.length)out.push(x)}out.push(e.flush());return new Blob(out,{type:'audio/mpeg'})}
+async function dl(fmt){if(!mixBuf)return;let blob;if(fmt=='mp3'){if(!window.lamejs){st("Encodeur MP3 non chargé (connexion Internet requise). Utilise le WAV.");return}st('Encodage MP3…');await new Promise(r=>setTimeout(r,30));blob=mp3(mixBuf)}else blob=wav(mixBuf);
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=($('n').value||'mix')+'.'+fmt;a.click();st('Téléchargement lancé.')}
+
+/* ---------- Spotify (OAuth officiel PKCE, aucune saisie pour l'utilisateur) ---------- */
+const CLIENT_ID="5039583bd90547b4aa637f4210ea3591"; // Client ID Spotify (public, pas un secret)
+const RED=location.origin+'/',TOKEN='https://accounts.spotify.com/api/token',b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+const TK=()=>JSON.parse(localStorage.sptk||'null'),msg=m=>$('sp').textContent=m;
+async function tokenReq(p){const r=await fetch(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CLIENT_ID,...p})});
+ const j=await r.json();if(!j.access_token)return null;const o={a:j.access_token,e:Date.now()+j.expires_in*1000-30000,r:j.refresh_token||(TK()||{}).r};localStorage.sptk=JSON.stringify(o);return o}
+async function token(){let t=TK();if(!t)throw Error('Non connecté.');if(Date.now()>t.e){t=await tokenReq({grant_type:'refresh_token',refresh_token:t.r});if(!t){localStorage.removeItem('sptk');spUI();throw Error('Session expirée : reconnecte-toi.')}}return t.a}
+function spUI(){const c=!!TK(),b=$('cb');b.textContent=c?'DÉCONNECTER':'CONNECTER SPOTIFY';b.className=c?'':'go';b.onclick=c?spOut:spLogin;if(!c){$('pls').innerHTML='';$('sts').innerHTML='';msg('')}}
+function spOut(){localStorage.removeItem('sptk');spUI()}
+async function spLogin(){if(!CLIENT_ID||CLIENT_ID.startsWith('COLLE')){msg("Client ID absent dans ai-dj-studio.html (ligne const CLIENT_ID).");return}
+ if(location.protocol=='file:'){msg("Ouvre le site via son adresse en ligne (https), pas depuis un fichier.");return}
+ const v=b64(crypto.getRandomValues(new Uint8Array(48)));sessionStorage.ver=v;const stt=b64(crypto.getRandomValues(new Uint8Array(16)));sessionStorage.st=stt;const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+ location='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:RED,state:stt,scope:'playlist-read-private playlist-read-collaborative user-library-read',code_challenge_method:'S256',code_challenge:ch})}
+async function api(u){const p=[],k=await token();while(u&&p.length<1000){const r=await fetch(u.startsWith('http')?u:'https://api.spotify.com/v1'+u,{headers:{Authorization:'Bearer '+k}});
+ if(r.status==403)throw Error("Accès refusé par Spotify (ce compte n'est pas encore autorisé pour cette application, ou playlist qui n'est pas à toi).");if(!r.ok)throw Error('Erreur Spotify '+r.status);const j=await r.json();p.push(...j.items);u=j.next}return p}
+async function spPl(){try{msg('Chargement de tes playlists…');const p=await api('/me/playlists?limit=50');
+ $('pls').innerHTML='<button onclick="spShow(null)">♥ Titres likés</button>'+p.map(x=>`<button onclick="spShow('${x.id}')">${x.name}</button>`).join('');msg(p.length+' playlists')}catch(e){msg(e.message)}}
+async function spShow(id){try{const raw=await api(id?`/playlists/${id}/items?limit=100`:'/me/tracks?limit=50'),ts=raw.map(e=>e.item||e.track).filter(x=>x&&x.name);
+ $('sts').innerHTML=ts.map(x=>`<tr><td><img src="${(x.album.images.slice(-1)[0]||{}).url||''}" width=36 height=36></td><td>${x.name}</td><td>${x.artists.map(a=>a.name).join(', ')}</td><td>${Math.floor(x.duration_ms/60000)}:${String(Math.floor(x.duration_ms/1000)%60).padStart(2,'0')}</td></tr>`).join('');msg(ts.length+' titres')}catch(e){msg(e.message)}}
+(async()=>{const q=new URLSearchParams(location.search),c=q.get('code');
+ if(c){if(q.get('state')!==sessionStorage.st){history.replaceState({},'',location.pathname);spUI();msg('Connexion annulée (vérification de sécurité échouée).');return}const t=await tokenReq({grant_type:'authorization_code',code:c,redirect_uri:RED,code_verifier:sessionStorage.ver});history.replaceState({},'',location.pathname);if(!t)msg('Connexion refusée ou annulée.')}
+ spUI();if(TK())spPl()})();
+</script></body></html>
